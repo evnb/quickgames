@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "git log --branches --not --remotes --oneline 2>/dev/null | grep -q . && echo '{\"systemMessage\": \"Reminder: there are unpushed commits — run git push to sync with GitHub.\"}' || true"
+          }
+        ]
+      }
+    ]
+  }
+}
