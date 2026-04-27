@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gobblet</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #1a1a2e;
+      font-family: 'Segoe UI', sans-serif;
+      color: #eee;
+    }
+
+    h1 { font-size: 2rem; letter-spacing: 0.06em; color: #ccc; }
+
+    #status {
+      font-size: 1.05rem;
+      min-height: 1.5em;
+      text-align: center;
+    }
+
+    #game-area {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+
+    /* ── Board ── */
+    #board {
+      display: grid;
+      grid-template-columns: repeat(4, 90px);
+      grid-template-rows: repeat(4, 90px);
+      gap: 6px;
+      padding: 8px;
+      background: #0f3460;
+      border-radius: 14px;
+      box-shadow: 0 4px 28px rgba(0,0,0,0.55);
+    }
+
+    .cell {
+      width: 90px; height: 90px;
+      background: #16213e;
+      border-radius: 9px;
+      cursor: pointer;
+      position: relative;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.12s;
+    }
+    .cell:hover            { background: #1c2d52; }
+    .cell.highlight        { background: #1a3d70; outline: 2px solid rgba(255,210,0,0.45); outline-offset: -2px; }
+    .cell.win-cell         { box-shadow: inset 0 0 22px rgba(255,215,0,0.45); }
+
+    /* ── Pieces ── */
+    .piece {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      transition: transform 0.1s;
+    }
+
+    .p0 {
+      background: radial-gradient(circle at 36% 30%, #ffaabf, #e94560, #9b1c36);
+      border: 2px solid #ffaabf;
+    }
+    .p1 {
+      background: radial-gradient(circle at 36% 30%, #93ddf9, #4fc3f7, #1a7ea8);
+      border: 2px solid #93ddf9;
+    }
+    .piece.sel {
+      box-shadow: 0 0 0 3px gold, 0 0 16px rgba(255,215,0,0.75);
+    }
+
+    .stack-badge {
+      position: absolute;
+      bottom: 4px; right: 5px;
+      font-size: 9px;
+      color: #aaa;
+      pointer-events: none;
+      opacity: 0.6;
+    }
+
+    /* ── Reserves ── */
+    .reserve {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .reserve-label {
+      font-size: 0.8rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      opacity: 0.8;
+    }
+
+    .rstack {
+      width: 90px; height: 90px;
+      background: #16213e;
+      border-radius: 9px;
+      cursor: pointer;
+      position: relative;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.12s;
+    }
+    .rstack:hover:not(.empty) { background: #1c2d52; }
+    .rstack.sel               { outline: 3px solid gold; outline-offset: -3px; }
+    .rstack.empty             { opacity: 0.22; cursor: default; pointer-events: none; }
+
+    .reserve.inactive { opacity: 0.45; pointer-events: none; }
+
+    /* ── Win overlay ── */
+    #overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.72);
+      align-items: center; justify-content: center;
+      flex-direction: column; gap: 20px;
+      z-index: 20;
+    }
+    #overlay.show  { display: flex; }
+    #winner-msg    { font-size: 2.6rem; color: gold; }
+    #overlay button {
+      padding: 0.65rem 2rem;
+      font-size: 1rem;
+      border: none; border-radius: 8px;
+      background: #e94560; color: #fff;
+      cursor: pointer;
+    }
+    #overlay button:hover { background: #c73652; }
+
+    #new-game-btn {
+      padding: 0.5rem 1.4rem;
+      font-size: 0.88rem;
+      border: none; border-radius: 8px;
+      background: #0f3460; color: #aaa;
+      cursor: pointer;
+    }
+    #new-game-btn:hover { background: #1a4a80; }
+
+    /* ── Rules tooltip ── */
+    #rules {
+      font-size: 0.75rem;
+      color: #555;
+      text-align: center;
+      max-width: 500px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Gobblet</h1>
+<div id="status"></div>
+
+<div id="game-area">
+  <div class="reserve" id="reserve-0">
+    <div class="reserve-label" style="color:#ffaabf">Red</div>
+  </div>
+
+  <div id="board"></div>
+
+  <div class="reserve" id="reserve-1">
+    <div class="reserve-label" style="color:#93ddf9">Blue</div>
+  </div>
+</div>
+
+<button id="new-game-btn">New Game</button>
+
+<div id="rules">
+  Click a piece to select it, then click a square to place it.<br>
+  Larger pieces can gobble smaller ones. Get 4 in a row to win.
+</div>
+
+<div id="overlay">
+  <div id="winner-msg"></div>
+  <button onclick="init()">Play Again</button>
+</div>
+
+<script>
+  // Pixel diameters for sizes 1–4
+  const PX = [26, 46, 64, 82];
+  const NAMES = ['Red', 'Blue'];
+  const PC   = ['p0', 'p1'];   // CSS color classes
+
+  // All winning lines (flat 4×4 indices)
+  const WIN_LINES = [];
+  for (let r = 0; r < 4; r++) WIN_LINES.push([r*4, r*4+1, r*4+2, r*4+3]);
+  for (let c = 0; c < 4; c++) WIN_LINES.push([c, c+4, c+8, c+12]);
+  WIN_LINES.push([0,5,10,15], [3,6,9,12]);
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  let board;    // board[i] = [{player,size},...], last element = top (visible)
+  let reserve;  // reserve[p][s] = [1,2,3,4], last = top (size 4 played first)
+  let current, selected, gameOver;
+
+  function init() {
+    board   = Array(16).fill(null).map(() => []);
+    reserve = [
+      [[1,2,3,4],[1,2,3,4],[1,2,3,4]],
+      [[1,2,3,4],[1,2,3,4],[1,2,3,4]],
+    ];
+    current  = 0;
+    selected = null;
+    gameOver = false;
+    document.getElementById('overlay').classList.remove('show');
+    render();
+  }
+
+  function topOf(i) {
+    const s = board[i];
+    return s.length ? s[s.length - 1] : null;
+  }
+
+  function canPlace(size, cellIdx) {
+    const t = topOf(cellIdx);
+    return !t || size > t.size;
+  }
+
+  function checkWinner() {
+    for (const line of WIN_LINES) {
+      const tops = line.map(i => topOf(i));
+      if (tops.every(t => t && t.player === tops[0].player))
+        return { player: tops[0].player, line };
+    }
+    return null;
+  }
+
+  // ── Move execution ─────────────────────────────────────────────────────────
+  function executeMove(targetCell) {
+    const { piece } = selected;
+
+    if (selected.type === 'reserve') {
+      reserve[selected.player][selected.stackIdx].pop();
+    } else {
+      board[selected.boardCell].pop();
+    }
+
+    board[targetCell].push(piece);
+    selected = null;
+
+    const win = checkWinner();
+    if (win) {
+      gameOver = true;
+      render();
+      setTimeout(() => {
+        document.getElementById('winner-msg').textContent = `${NAMES[win.player]} wins!`;
+        document.getElementById('overlay').classList.add('show');
+        document.querySelectorAll('.cell').forEach((el, i) => {
+          if (win.line.includes(i)) el.classList.add('win-cell');
+        });
+      }, 40);
+      return;
+    }
+
+    current = 1 - current;
+    render();
+  }
+
+  // ── Click handlers ─────────────────────────────────────────────────────────
+  function onReserveClick(player, stackIdx) {
+    if (gameOver || player !== current) return;
+    const stack = reserve[player][stackIdx];
+    if (!stack.length) return;
+
+    const size = stack[stack.length - 1];
+
+    if (selected?.type === 'reserve' &&
+        selected.player === player &&
+        selected.stackIdx === stackIdx) {
+      selected = null;
+    } else {
+      selected = { type: 'reserve', player, stackIdx, piece: { player, size } };
+    }
+    render();
+  }
+
+  function onCellClick(cellIdx) {
+    if (gameOver) return;
+
+    if (!selected) {
+      const t = topOf(cellIdx);
+      if (t && t.player === current) {
+        selected = { type: 'board', boardCell: cellIdx, piece: t };
+        render();
+      }
+      return;
+    }
+
+    // Clicking source cell → deselect
+    if (selected.type === 'board' && selected.boardCell === cellIdx) {
+      selected = null;
+      render();
+      return;
+    }
+
+    if (canPlace(selected.piece.size, cellIdx)) {
+      executeMove(cellIdx);
+    } else {
+      // Re-select if it's the current player's own piece
+      const t = topOf(cellIdx);
+      if (t && t.player === current) {
+        selected = { type: 'board', boardCell: cellIdx, piece: t };
+        render();
+      }
+    }
+  }
+
+  // ── Rendering ──────────────────────────────────────────────────────────────
+  function pieceEl(player, size, extraClass = '') {
+    const el = document.createElement('div');
+    el.className = `piece ${PC[player]} ${extraClass}`;
+    el.style.width  = PX[size - 1] + 'px';
+    el.style.height = PX[size - 1] + 'px';
+    return el;
+  }
+
+  function render() {
+    // Status bar
+    if (!gameOver) {
+      const s = document.getElementById('status');
+      s.textContent = selected
+        ? `${NAMES[current]}: pick a square to place`
+        : `${NAMES[current]}'s turn`;
+      s.style.color = current === 0 ? '#ffaabf' : '#93ddf9';
+    }
+
+    // Valid target set
+    const valid = new Set();
+    if (selected) {
+      for (let i = 0; i < 16; i++)
+        if (canPlace(selected.piece.size, i)) valid.add(i);
+    }
+
+    // ── Reserves ──
+    for (let p = 0; p < 2; p++) {
+      const container = document.getElementById(`reserve-${p}`);
+      const label = container.firstElementChild;
+      container.innerHTML = '';
+      container.appendChild(label);
+      container.className = `reserve${p !== current ? ' inactive' : ''}`;
+
+      for (let s = 0; s < 3; s++) {
+        const stack = reserve[p][s];
+        const el = document.createElement('div');
+        el.className = 'rstack' + (stack.length === 0 ? ' empty' : '');
+
+        const isSel = selected?.type === 'reserve' &&
+                      selected.player === p && selected.stackIdx === s;
+        if (isSel) el.classList.add('sel');
+
+        // Nested concentric circles showing remaining pieces
+        stack.forEach(sz => el.appendChild(pieceEl(p, sz)));
+
+        el.addEventListener('click', () => onReserveClick(p, s));
+        container.appendChild(el);
+      }
+    }
+
+    // ── Board ──
+    const boardEl = document.getElementById('board');
+    boardEl.innerHTML = '';
+
+    for (let i = 0; i < 16; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      if (valid.has(i)) cell.classList.add('highlight');
+
+      const stack = board[i];
+      if (stack.length) {
+        const top   = stack[stack.length - 1];
+        const isSel = selected?.type === 'board' && selected.boardCell === i;
+        cell.appendChild(pieceEl(top.player, top.size, isSel ? 'sel' : ''));
+
+        if (stack.length > 1) {
+          const badge = document.createElement('div');
+          badge.className = 'stack-badge';
+          badge.textContent = `+${stack.length - 1}`;
+          cell.appendChild(badge);
+        }
+      }
+
+      cell.addEventListener('click', () => onCellClick(i));
+      boardEl.appendChild(cell);
+    }
+  }
+
+  document.getElementById('new-game-btn').addEventListener('click', init);
+  init();
+</script>
+</body>
+</html>
